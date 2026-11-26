@@ -3,6 +3,9 @@ name: Coleta de notícias
 # De hora em hora: busca o que há de novo nas fontes dos usuários e nas
 # do catálogo (aba Explorar), e classifica e agrupa em histórias, sem IA.
 # Minuto 20 pra fugir do pico do começo da hora no GitHub.
+# Quem dispara na hora certa é o relógio do Worker do Cloudflare
+# (worker/leitor.js, aos :20); o "schedule" abaixo fica de reserva, porque
+# o do GitHub atrasa e pula execuções.
 on:
   schedule:
     - cron: "20 * * * *"

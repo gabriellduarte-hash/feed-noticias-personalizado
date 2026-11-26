@@ -17,6 +17,12 @@
   // Brasil, todos passaram.
   "placement": { "region": "aws:sa-east-1" },
 
+  // Relógio: a coleta aos :20 e o resumo às :00 de toda hora (horário UTC,
+  // mas como é de hora em hora, tanto faz). Ver o comentário em leitor.js.
+  "triggers": { "crons": ["20 * * * *", "0 * * * *"] },
+
+  "vars": { "REPO_COLETOR": "gabriellduarte-hash/feed-noticias-personalizado" },
+
   // Mantém as variáveis de texto criadas no painel (DOMINIOS, se houver):
   // sem isso, o deploy apagaria as que não estão neste arquivo
   "keep_vars": true,

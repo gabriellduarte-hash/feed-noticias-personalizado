@@ -19,12 +19,34 @@
 //
 // Uso: GET https://<worker>.workers.dev/?url=<endereço>
 //      Authorization: Bearer <SEGREDO>
+//
+// Relógio da coleta e do resumo (Cron Triggers, no wrangler.jsonc): o
+// agendamento do próprio GitHub ("schedule") atrasa e pula execuções em
+// repositório público. Em novembro, o "de hora em hora" rodava 2 a 4
+// vezes por dia, e o resumo chegava com horas de atraso. Aqui, toda hora,
+// o Worker pede ao GitHub pra rodar o workflow agora (workflow_dispatch),
+// o que ele faz na hora: a coleta aos :20 e o resumo às :00 (o e-mail sai
+// com a coleta de uns 40 minutos antes).
+//   GITHUB_TOKEN  (Secret): token "fine-grained" só do repositório do
+//                 coletor, com Actions: Read and write
+//   REPO_COLETOR  (no wrangler.jsonc): dono/repositório
 
 const USER_AGENT = "DailyPaperBot/1.0 (+https://dailypaper.news)";
 const NOSSO_ROBO = "dailypaperbot";
 const ROBOTS_EM_CACHE_SEGUNDOS = 3600;
 
+// Qual workflow cada horário do relógio dispara
+const DISPAROS = {
+  "20 * * * *": "coleta.yml",
+  "0 * * * *": "resumo.yml",
+};
+
 export default {
+  async scheduled(controller, env) {
+    const workflow = DISPAROS[controller.cron];
+    if (workflow) await dispararWorkflow(env, workflow);
+  },
+
   async fetch(request, env) {
     if (!env.SEGREDO || request.headers.get("authorization") !== `Bearer ${env.SEGREDO}`) {
       return resposta("não autorizado", 401);
@@ -61,6 +83,23 @@ export default {
     });
   },
 };
+
+/** Pede ao GitHub pra rodar o workflow agora, na branch main. Se falhar
+ * (token vencido, sem permissão), o erro fica no log do Worker. */
+async function dispararWorkflow(env, workflow) {
+  if (!env.GITHUB_TOKEN || !env.REPO_COLETOR) throw new Error("falta GITHUB_TOKEN ou REPO_COLETOR");
+  const resposta = await fetch(`https://api.github.com/repos/${env.REPO_COLETOR}/actions/workflows/${workflow}/dispatches`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": USER_AGENT, // a API do GitHub recusa pedido sem User-Agent
+    },
+    body: JSON.stringify({ ref: "main" }),
+  });
+  if (!resposta.ok) throw new Error(`GitHub recusou ${workflow}: ${resposta.status} ${(await resposta.text()).slice(0, 200)}`);
+}
 
 function resposta(texto, status) {
   return new Response(texto, { status, headers: { "content-type": "text/plain; charset=utf-8" } });

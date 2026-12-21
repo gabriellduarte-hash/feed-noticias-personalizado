@@ -11,6 +11,10 @@ que barram servidores de nuvem. Daí em diante o feed e as páginas dele
 vêm pelo Worker do Cloudflare (rede.py); sem o Worker configurado, quem
 coleta é o hub, na Vercel (/api/coletar-bloqueados).
 
+O banco guarda as notícias das fontes por DIAS_GUARDADOS dias (o plano
+grátis do Supabase tem 500 MB; com ~1.400 notícias novas por dia, 30 dias
+deixam o banco em ~415 MB). As que alguém salvou pra ler depois ficam.
+
 Fonte que acabou de ser seguida (ainda sem nenhum artigo): a primeira
 coleta traz só as notícias das últimas 24 horas. Se não houver nenhuma
 (fonte que publica pouco), traz as mais recentes, pra fonte não ficar
@@ -48,6 +52,7 @@ PAUSA_ENTRE_FONTES_SEGUNDOS = 1.5
 MAX_MATERIAS_SITEMAP = 10  # de cada sitemap, baixa o texto só das mais recentes
 PRIMEIRA_COLETA_HORAS = 24
 PRIMEIRA_COLETA_RESERVA = 5  # sem nada nas últimas 24h: as N mais recentes
+DIAS_GUARDADOS = 30  # depois disso a notícia sai do banco (menos as salvas)
 REGEX_PRIMEIRA_IMG = re.compile(r'<img[^>]+src="([^"]+)"', re.IGNORECASE)
 REGEX_TAG_HTML = re.compile(r"<[^>]+>")
 
@@ -381,6 +386,24 @@ def marcar_pelo_hub(conn, feed_id, url):
     conn.commit()
 
 
+def apagar_antigas(conn):
+    """Tira do banco as notícias com mais de DIAS_GUARDADOS dias, menos as
+    que alguém salvou. As marcações de "lida" saem junto (cascade); as
+    histórias que ficarem sem notícia, o agrupar.py apaga."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            delete from articles a
+            where a.collected_at < now() - make_interval(days => %s)
+              and not exists (select 1 from saved_articles s where s.article_id = a.id)
+            """,
+            (DIAS_GUARDADOS,),
+        )
+        apagadas = cur.rowcount
+    conn.commit()
+    return apagadas
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--fonte", help="coleta só este feed (feeds.id ou sources.id)")
@@ -424,6 +447,9 @@ def main():
             print(f"  {len(artigos)} artigo(s) encontrados, {novos} novo(s) salvos.")
 
             time.sleep(PAUSA_ENTRE_FONTES_SEGUNDOS)
+
+        if not args.fonte and not args.sem_artigos:
+            print(f"{apagar_antigas(conn)} notícia(s) com mais de {DIAS_GUARDADOS} dias apagada(s).")
     finally:
         conn.close()
 
